@@ -11,3 +11,7 @@ Get started building by following our Tutorial to learn the main concepts.
 ### HRM
 
 - [Buổi 1 — Chấm công end-to-end](HRM-Training-Buoi-1-Cham-cong)
+
+### CRM
+
+- [Opportunity Flow — Báo giá / Sảnh / HĐ / Đơn / Thanh toán](CRM-Opportunity-Flow)
