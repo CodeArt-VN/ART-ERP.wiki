@@ -1,26 +1,38 @@
-# Opportunity Flow — CRM Adora
+# Opportunity — Trung tâm quản lý cơ hội
 
-Tài liệu mô tả luồng nghiệp vụ quanh **Opportunity (Cơ hội)** làm hub: Báo giá → Giữ sảnh → Hợp đồng → Đơn bán → Công nợ / Thanh toán.
+Mỗi khách hàng / sự kiện được theo dõi trên **một Cơ hội (Opportunity)**. Mọi báo giá, giữ sảnh, hợp đồng, đơn hàng và thanh toán gắn về cùng một chỗ — Ban lãnh đạo và đội Sale cùng nhìn một bức tranh, khách không bị hỏi lại thông tin đã cung cấp.
 
-> **Activities (Nhật ký):** mọi thay đổi trên Quote, Hall, Contract, Clause, PM, SO, AR, Incoming, duyệt… đều ghi Activity gắn Opp. Không vẽ mũi nhật ký vào từng diagram để tránh rối; các bước đặc biệt (ví dụ Chốt tiệc) vẫn ghi rõ khi cần trigger nghiệp vụ.
-
-**FE hub:** Opportunity detail — tab Nhật ký / Báo giá / Sảnh / Hợp đồng / Đơn / Công nợ.
-
-Chuỗi chứng từ: `SaleQuotation → Contract → SaleOrder → A/R Invoice`.
+**Luồng chính:** Báo giá → Hợp đồng → Đơn bán → Hóa đơn phải thu.  
+**Song song:** Giữ sảnh; gắn vào hợp đồng khi hai bên đã ký.  
+**Nhật ký:** các mốc quan trọng được ghi trên Cơ hội (ví dụ khi chốt buổi tổ chức sự kiện).
 
 ---
 
-## 1. Main — Opportunity hub
+## 1. Cơ hội — Một nơi theo dõi toàn bộ hành trình
+
+**Với khách:** đội ngũ nói cùng một ngôn ngữ về sự kiện của họ.  
+**Với nội bộ:** mọi chứng từ gắn về một Cơ hội — không chạy song song ngoài luồng.  
+**Với hệ thống:** từ liên hệ khách mở Cơ hội; chuỗi Báo giá → Hợp đồng → Đơn → Công nợ là trục chính; giữ sảnh chạy song song và gắn hợp đồng khi ký.
+
+Nếu mỗi bộ phận giữ một bản ghi riêng → thông tin lệch, rủi ro với khách tăng ngay từ tuần đầu.
 
 ```mermaid
 flowchart TB
-  Contact[Contact]
-  Opp["Opportunity — hub"]
-  SQ[SaleQuotations]
-  Hall[HallBookings]
-  Ctr[Contract]
-  SO[SaleOrder]
-  AR[AR_Invoices]
+  subgraph phase0["Nguồn"]
+    Contact[Liên hệ khách]
+    Opp[Cơ hội]
+  end
+
+  subgraph phaseDocs["Chứng từ thương mại"]
+    SQ[Báo giá]
+    Ctr[Hợp đồng]
+    SO[Đơn bán]
+    AR[Hóa đơn phải thu]
+  end
+
+  subgraph phaseOps["Vận hành song song"]
+    Hall[Giữ sảnh]
+  end
 
   Contact --> Opp
   Opp --> SQ
@@ -29,281 +41,308 @@ flowchart TB
   Opp --> SO
   Opp --> AR
   SQ -->|"chốt giá"| Ctr
-  Ctr -->|"có HĐ mới sinh"| SO
-  SO -->|"ref IDQuotation, IDContract"| Ctr
+  Ctr -->|"đã ký mới tạo"| SO
   SO -->|"sau đó xuất"| AR
+  Hall -->|"gắn khi ký"| Ctr
 ```
 
-| Node | Vai trò |
-|------|---------|
-| Contact | Khách / liên hệ nguồn Opp |
-| Opportunity | Hub: tab và nhật ký |
-| SaleQuotations | Báo giá (canonical `SALE_Quotation`) |
-| HallBookings | Giữ / duyệt sảnh |
-| Contract | Hợp đồng + cây điều khoản |
-| SaleOrder | Đơn tiệc (sau khi có HĐ ký) |
-| AR_Invoices | Hóa đơn phải thu (sau khi đóng SO) |
+**Những điểm đã chốt**
+
+- Mọi việc gắn về một Cơ hội; nhật ký cũng ghi tại đây.
+- Báo giá chốt mới mở Hợp đồng; Hợp đồng ký mới tạo Đơn bán; Đơn đóng mới xuất Hóa đơn.
+- Giữ sảnh chạy song song; gắn hợp đồng khi hai bên đã ký.
+
+| Thành phần | Vai trò |
+|------------|---------|
+| Liên hệ khách | Người / tổ chức mở Cơ hội |
+| Cơ hội | Theo dõi toàn bộ hành trình + nhật ký |
+| Báo giá | Cam kết giá hiện hành |
+| Giữ sảnh | Lịch và khóa chỗ |
+| Hợp đồng | Điều khoản pháp lý, thanh toán, giao việc |
+| Đơn bán | Thực đơn và phát sinh khi tổ chức |
+| Hóa đơn | Công nợ sau khi đóng đơn |
 
 ---
 
-## 2. Quotation — Báo giá
+## 2. Báo giá — Chốt giá trước khi mở hợp đồng
 
-Canonical: **`tbl_SALE_Quotation` + Detail**. Không dùng `CRM_Quotation` vỏ. Mỗi Opp có một bản **hiện hành**; đổi nội dung → bản mới, bản cũ thành bản thay thế. Chỉ **khách chốt** mới tạo Contract. Báo giá **không** tạo SaleOrder trực tiếp.
+**Với khách:** một bản giá rõ ràng, có hạn; có thể đổi phiên bản khi thương lượng.  
+**Với nội bộ:** soạn → duyệt → gửi khách → chỉ khi khách đồng ý mới mở Hợp đồng.  
+**Với hệ thống:** mỗi Cơ hội chỉ một bản báo giá hiện hành; bản cũ lưu thành bản thay thế; báo giá **không** tạo Đơn bán trực tiếp.
+
+Bỏ bước khách chốt báo giá → hợp đồng và đơn dễ lệch giá. Rủi ro tranh chấp doanh thu ngay từ đầu.
 
 ```mermaid
 flowchart TD
-  Opp["Cơ hội - Opportunity"]
+  Opp[Cơ hội]
 
-  subgraph soanThao["1. Soạn thảo nội bộ"]
-    Draft["Báo giá nháp"]
-    Current["Bản hiện hành - mỗi cơ hội chỉ có một bản"]
+  subgraph soanThao["1. Soạn thảo"]
+    Draft[Báo giá nháp]
+    Current["Bản hiện hành — mỗi Cơ hội một bản"]
     Draft --> Current
   end
 
-  subgraph duyetNoiBo["2. Duyệt nội bộ - APPROVAL"]
-    Submit["Gửi duyệt"]
-    Review{"Người duyệt xem xét"}
-    Approved["Đã duyệt"]
+  subgraph duyetNoiBo["2. Duyệt nội bộ"]
+    Submit[Gửi duyệt]
+    Review{Người duyệt}
+    Approved[Đã duyệt]
     Submit --> Review
-    Review -->|"duyệt"| Approved
+    Review -->|duyệt| Approved
   end
 
-  subgraph guiKhach["3. Gửi và trao đổi với khách"]
-    Sent["Đã gửi khách"]
-    Talk["Khách phản hồi - ghi vào nhật ký hoạt động"]
-    NewVer["Tạo bản báo giá mới - bản cũ chuyển thành bản thay thế"]
-    Expired["Hết hạn hiệu lực"]
+  subgraph guiKhach["3. Gửi khách"]
+    Sent[Đã gửi]
+    Talk[Phản hồi — ghi nhật ký]
+    NewVer[Bản mới — cũ thành thay thế]
+    Expired[Hết hạn]
     Sent --> Talk
-    Talk -->|"khách xin đổi nội dung"| NewVer
-    Sent -->|"quá ngày hiệu lực"| Expired
-    Expired -->|"gia hạn nếu giá không đổi"| Sent
-    Expired -->|"giá thay đổi"| NewVer
+    Talk -->|xin đổi| NewVer
+    Sent -->|quá hạn| Expired
+    Expired -->|gia hạn cùng giá| Sent
+    Expired -->|đổi giá| NewVer
   end
 
   subgraph ketQua["4. Kết quả"]
-    Accepted["Khách chốt - khóa báo giá"]
-    Contract["Hợp đồng - Contract"]
-    SaleOrder["Đơn bán - SaleOrder"]
-    Lost["Thua hoặc đã hủy"]
-    NoteSO["Ghi chú: báo giá không tạo đơn bán trực tiếp, đơn bán chỉ tạo từ hợp đồng"]
-    Accepted -->|"tạo hợp đồng"| Contract
+    Accepted[Khách chốt — khóa báo giá]
+    Contract[Hợp đồng]
+    SaleOrder[Đơn bán]
+    Lost[Thua / hủy]
+    Accepted -->|tạo hợp đồng| Contract
     Contract --> SaleOrder
-    Accepted -.-> NoteSO
-    NoteSO -.-> SaleOrder
   end
 
-  Opp -->|"lập báo giá"| Draft
-  Current -->|"gửi duyệt"| Submit
-  Review -->|"từ chối kèm lý do"| Draft
-  Approved -->|"gửi khách"| Sent
-  NewVer -->|"soạn lại"| Draft
-  Talk -->|"khách đồng ý"| Accepted
-  Talk -->|"khách bỏ hoặc thua đối thủ"| Lost
-  Draft -->|"hủy"| Lost
+  Opp -->|lập báo giá| Draft
+  Current -->|gửi duyệt| Submit
+  Review -->|từ chối| Draft
+  Approved -->|gửi khách| Sent
+  NewVer --> Draft
+  Talk -->|đồng ý| Accepted
+  Talk -->|bỏ / thua| Lost
+  Draft -->|hủy| Lost
 ```
 
-- Chiết khấu vượt ngưỡng → duyệt đặc biệt trong APPROVAL.
-- Không sync Bizfly `data_price_quote`.
+**Lưu ý**
+
+- Chiết khấu vượt ngưỡng → duyệt đặc biệt trước khi gửi khách.
+- Chỉ khách chốt mới tạo Hợp đồng; không nhảy thẳng sang Đơn bán từ báo giá.
+- Đổi nội dung = bản mới; giữ lịch sử thay thế để truy vết.
+- Hết hạn: gia hạn nếu giá không đổi; đổi giá thì tạo bản mới.
 
 ---
 
-## 3. HallBooking — Giữ sảnh
+## 3. Giữ sảnh — Khóa chỗ; duyệt xong thì giải phóng chỗ trùng
 
-- Branch **`AllowOverlapOnHold`**: **Tắt** (mặc định) = Hold / Đã gửi duyệt / Đã xác nhận đều chặn trùng; **Bật** = chỉ Đã xác nhận chặn lúc đặt mới.
-- **Duyệt:** Confirmed + tự **hủy** mọi booking trùng giờ cùng sảnh; `CancelReason` kiểu *“Hủy vì booking của cơ hội {mã Opp} đã được duyệt vào khung giờ này”*.
-- **Từ chối:** = **Hủy** booking (không Unapproved → sửa gửi lại). Opp bị ảnh hưởng hiện **cảnh báo** để Sale chọn sảnh/giờ khác với khách.
+**Với khách:** sảnh và khung giờ được giữ / xác nhận — hoặc được báo cần đổi nếu từ chối / bị hủy vì trùng.  
+**Với nội bộ:** cấu hình có cho giữ chỗ trùng khi chưa xác nhận hay không; duyệt = xác nhận và hủy các giữ chỗ trùng; từ chối = hủy và cảnh báo trên Cơ hội.  
+**Với hệ thống (mặc định):** Hold, đã gửi duyệt và đã xác nhận đều chặn trùng giờ cùng sảnh. Nếu bật cho trùng khi Hold: chỉ chỗ đã xác nhận mới chặn lúc đặt mới.
+
+Không tự hủy chỗ trùng khi duyệt → hai Cơ hội cùng sảnh cùng giờ. Rủi ro vận hành và uy tín với khách là tức thì.
 
 ```mermaid
 flowchart TD
   subgraph phaseBook["1. Đặt chỗ"]
-    opp["Cơ hội bán hàng"]
-    form["Sale nhập sảnh, giờ bắt đầu, giờ kết thúc, số bàn, số khách"]
+    opp[Cơ hội]
+    form["Nhập sảnh, giờ, số bàn, số khách"]
   end
 
-  subgraph phaseOverlap["2. Kiểm tra trùng giờ"]
-    cfg{"Branch cho đặt trùng giờ khi đang Hold?"}
-    chkOff{"Có đặt chỗ Hold hoặc đã gửi duyệt hoặc đã xác nhận trùng giờ?"}
-    chkOn{"Có đặt chỗ đã xác nhận trùng giờ?"}
-    conflict["Sảnh không khả dụng - báo xung đột"]
+  subgraph phaseOverlap["2. Kiểm tra trùng"]
+    cfg{"Cho trùng khi đang giữ chỗ?"}
+    chkOff{"Trùng giữ chỗ / gửi duyệt / xác nhận?"}
+    chkOn{"Trùng đã xác nhận?"}
+    conflict[Xung đột — đổi sảnh hoặc giờ]
   end
 
-  subgraph phaseApprove["3. Duyệt giữ chỗ"]
-    hold["Giữ chỗ - có hạn giữ"]
-    sub["Đã gửi duyệt"]
-    decide{"Quản lý duyệt hay từ chối?"}
-    recheck{"Kiểm tra lại: có đã xác nhận khác trùng giờ?"}
-    approve["Duyệt - chuyển đã xác nhận"]
-    cascade["Tự hủy mọi đặt chỗ khác trùng sảnh và giờ - ghi rõ do cơ hội khác đã được duyệt"]
-    reject["Từ chối - hủy đặt chỗ này kèm lý do"]
+  subgraph phaseApprove["3. Duyệt"]
+    hold[Giữ chỗ — có hạn]
+    sub[Đã gửi duyệt]
+    decide{Duyệt hay từ chối?}
+    recheck{"Còn chỗ đã xác nhận khác trùng?"}
+    approve[Duyệt — đã xác nhận]
+    cascade["Hủy chỗ trùng — ghi rõ vì Cơ hội khác đã được duyệt"]
+    reject[Từ chối = hủy kèm lý do]
   end
 
   subgraph phaseResult["4. Kết quả"]
-    conf["Đã xác nhận - khóa sảnh"]
-    contract["Gắn hợp đồng sau khi ký"]
-    canc["Đã hủy - trả sảnh, có lý do hủy"]
-    warn["Cơ hội hiện cảnh báo: Sale chọn sảnh hoặc giờ khác với khách"]
+    conf[Đã xác nhận — khóa sảnh]
+    contract[Gắn hợp đồng khi ký]
+    canc[Đã hủy — trả sảnh]
+    warn["Cảnh báo trên Cơ hội — đổi sảnh hoặc giờ với khách"]
   end
 
-  opp -->|"Đặt sảnh"| form
+  opp -->|đặt| form
   form --> cfg
-  cfg -->|"Không cho - mặc định"| chkOff
-  cfg -->|"Cho - chỉ đã xác nhận mới chặn"| chkOn
-  chkOff -->|"Có trùng"| conflict
-  chkOff -->|"Không trùng"| hold
-  chkOn -->|"Có trùng đã xác nhận"| conflict
-  chkOn -->|"Chỉ trùng Hold - vẫn cho đặt"| hold
-  conflict -->|"Đổi giờ hoặc đổi sảnh"| form
-  hold -->|"Gia hạn"| hold
-  hold -->|"Quá hạn giữ"| canc
-  hold -->|"Gửi duyệt"| sub
+  cfg -->|không — mặc định| chkOff
+  cfg -->|có — chỉ xác nhận chặn| chkOn
+  chkOff -->|trùng| conflict
+  chkOff -->|không| hold
+  chkOn -->|trùng xác nhận| conflict
+  chkOn -->|chỉ trùng giữ chỗ| hold
+  conflict --> form
+  hold -->|gia hạn| hold
+  hold -->|quá hạn| canc
+  hold -->|gửi duyệt| sub
   sub --> decide
-  decide -->|"Duyệt"| recheck
-  decide -->|"Từ chối"| reject
-  recheck -->|"Có đã xác nhận trùng"| conflict
-  recheck -->|"Không trùng"| approve
+  decide -->|duyệt| recheck
+  decide -->|từ chối| reject
+  recheck -->|còn trùng| conflict
+  recheck -->|không| approve
   approve --> conf
   approve --> cascade
   cascade --> canc
   reject --> canc
-  hold -->|"Sale hủy"| canc
-  sub -->|"Sale hủy"| canc
-  conf -->|"Hủy"| canc
-  canc -->|"Do từ chối hoặc bị hủy vì trùng"| warn
-  warn -->|"Chọn sảnh hoặc giờ khác"| form
-  conf -->|"Ký hợp đồng"| contract
+  hold -->|Sale hủy| canc
+  sub -->|Sale hủy| canc
+  conf -->|hủy| canc
+  canc -->|từ chối / bị hủy vì trùng| warn
+  warn --> form
+  conf -->|ký hợp đồng| contract
 ```
+
+**Những điểm đã chốt**
+
+- Mặc định: giữ chỗ / gửi duyệt / xác nhận đều chặn trùng.
+- Cho phép trùng khi giữ chỗ: chỉ chỗ đã xác nhận chặn lúc đặt mới.
+- Duyệt → đã xác nhận + tự hủy chỗ trùng cùng sảnh và giờ (lý do nêu Cơ hội nào được duyệt).
+- Từ chối = hủy chỗ (không giữ trạng thái “chưa duyệt” để sửa gửi lại); Cơ hội hiện cảnh báo để đội Sale đổi lịch với khách.
 
 ---
 
-## 4. Contract — Hợp đồng & điều khoản
+## 4. Hợp đồng — Điều khoản pháp lý, giao việc, thanh toán
 
-Tạo từ **báo giá đã chốt**. Cây điều khoản gắn cờ:
+**Với khách:** hợp đồng dựa trên báo giá đã chốt, điều khoản rõ, hai bên ký rồi khóa.  
+**Với nội bộ:** chọn mẫu, dựng cây điều khoản; gắn mục giao việc và mục thanh toán; tổng phần trăm thanh toán = 100% trước khi trình duyệt.  
+**Với hệ thống:** chưa chốt báo giá thì chưa tạo hợp đồng; sau ký khóa nội dung, sinh việc điều phối, sẵn sàng tạo Đơn; thanh toán đi **một** luồng chung (mục 6) — không tách quy trình đặt cọc riêng.
 
-| Cờ | Ý nghĩa |
-|----|---------|
-| `IsTask` | Sinh việc PM |
-| `IsPaymentTerm` | Điều khoản thanh toán — kích hoạt khi đến hạn / đủ điều kiện (xem §6) |
-
-Sau khi **ký**: khóa nội dung, sinh PM từ `IsTask`, sẵn sàng tạo SaleOrder. Thanh toán không tách luồng riêng trong Contract — mọi đợt TT đi pipeline Payment chung.
+Thiếu gắn cờ giao việc / thanh toán trên điều khoản → điều phối và thu tiền mất tín hiệu. Rủi ro trễ việc và trễ thu.
 
 ```mermaid
 flowchart TD
-  opp["Cơ hội bán hàng"]
+  opp[Cơ hội]
 
-  subgraph createFromQuote["1. Tạo từ báo giá đã chốt"]
-    quoteCheck{"Báo giá đã chốt bởi khách?"}
-    quoteBlock["Chặn - cần chốt báo giá trước"]
-    contractCreate["Tạo hợp đồng từ báo giá"]
-    contractDraft["Soạn thảo"]
+  subgraph createFromQuote["1. Từ báo giá đã chốt"]
+    quoteCheck{Báo giá đã chốt?}
+    quoteBlock[Chặn — cần chốt báo giá]
+    contractCreate[Tạo hợp đồng từ báo giá]
+    contractDraft[Soạn thảo]
   end
 
-  subgraph draftClauses["2. Soạn điều khoản"]
-    templatePick["Chọn mẫu hợp đồng"]
-    clauseTree["Sinh cây điều khoản: Điều, khoản, tiểu mục"]
-    clauseFlags["Gắn cờ giao việc PM và điều khoản thanh toán"]
-    percentCheck{"Tổng phần trăm thanh toán đủ 100%?"}
+  subgraph draftClauses["2. Điều khoản"]
+    templatePick[Chọn mẫu]
+    clauseTree[Cây điều khoản]
+    clauseFlags["Gắn giao việc và thanh toán"]
+    percentCheck{"Tổng phần trăm thanh toán = 100%?"}
   end
 
   subgraph internalApproval["3. Duyệt nội bộ"]
-    submitApproval["Trình duyệt"]
-    pendingApproval["Chờ duyệt"]
-    approvalDecision{"Người duyệt"}
-    approvedState["Đã duyệt"]
+    submitApproval[Trình duyệt]
+    pendingApproval[Chờ duyệt]
+    approvalDecision{Người duyệt}
+    approvedState[Đã duyệt]
   end
 
   subgraph signAndAfter["4. Ký và sau ký"]
-    printSend["In hợp đồng, gửi khách"]
-    signDecision{"Hai bên ký?"}
-    signedState["Đã ký - khóa nội dung"]
-    payReady["Điều khoản thanh toán sẵn sàng kích hoạt theo điều kiện"]
-    pmTaskCreate["Sinh việc PM từ điều khoản giao việc"]
-    readyForSO["Sẵn sàng tạo đơn bán"]
-    amendment["Phụ lục"]
-    cancelState["Đã hủy"]
-    liquidatedState["Đã thanh lý"]
+    printSend[In / gửi khách]
+    signDecision{Hai bên ký?}
+    signedState[Đã ký — khóa nội dung]
+    payReady[Điều khoản thanh toán sẵn sàng kích hoạt]
+    pmTaskCreate[Sinh việc điều phối từ mục giao việc]
+    readyForSO[Sẵn sàng tạo Đơn]
+    amendment[Phụ lục]
+    cancelState[Đã hủy]
+    liquidatedState[Thanh lý]
   end
 
   opp --> quoteCheck
-  quoteCheck -->|"Chưa"| quoteBlock
-  quoteCheck -->|"Rồi"| contractCreate
+  quoteCheck -->|chưa| quoteBlock
+  quoteCheck -->|rồi| contractCreate
   contractCreate --> contractDraft
   contractDraft --> templatePick
   templatePick --> clauseTree
   clauseTree --> clauseFlags
   clauseFlags --> percentCheck
-  percentCheck -->|"Sai"| clauseFlags
-  percentCheck -->|"Đúng"| submitApproval
+  percentCheck -->|sai| clauseFlags
+  percentCheck -->|đúng| submitApproval
   submitApproval --> pendingApproval
   pendingApproval --> approvalDecision
-  approvalDecision -->|"Từ chối"| contractDraft
-  approvalDecision -->|"Duyệt"| approvedState
+  approvalDecision -->|từ chối| contractDraft
+  approvalDecision -->|duyệt| approvedState
   approvedState --> printSend
   printSend --> signDecision
-  signDecision -->|"Không ký"| cancelState
-  signDecision -->|"Ký"| signedState
+  signDecision -->|không ký| cancelState
+  signDecision -->|ký| signedState
   signedState --> payReady
   signedState --> pmTaskCreate
   signedState --> readyForSO
   signedState --> amendment
   amendment --> submitApproval
-  signedState -->|"Hủy hoặc thanh lý"| liquidatedState
+  signedState -->|hủy / thanh lý| liquidatedState
 ```
+
+**Lưu ý**
+
+| Loại điều khoản | Ý nghĩa |
+|-----------------|---------|
+| Giao việc | Sinh việc điều phối sau khi ký |
+| Thanh toán | Đến hạn hoặc đủ điều kiện thì yêu cầu thu (mục 6) |
+
+- Tổng phần trăm thanh toán phải đủ 100% trước khi trình duyệt.
+- Phụ lục sau ký quay lại luồng duyệt nội bộ.
+- “Đặt cọc” là một đợt thanh toán trong cùng luồng — không phải quy trình riêng trên hợp đồng.
 
 ---
 
-## 5. SaleOrder + AR — Đơn bán & hóa đơn
+## 5. Đơn bán và hóa đơn — Chốt buổi tổ chức rồi mới khóa công nợ
 
-Điều kiện: báo giá đã chốt **và** hợp đồng đã ký. Trong tổ chức tiệc vẫn có thể phát sinh; **luôn** qua **Chốt tiệc** (có/không phát sinh đều chốt) rồi **Đóng SO**; chỉ sau đó xuất AR (gộp SO gốc + SO con).
+**Với khách:** thực đơn xác nhận, số bàn và cọc theo hợp đồng, phát sinh được ghi nhận, nghiệm thu rõ ràng.  
+**Với nội bộ:** đủ báo giá chốt và hợp đồng ký mới tạo Đơn; tổ chức sự kiện → **luôn chốt buổi tổ chức** → nghiệm thu → đóng Đơn → mới xuất hóa đơn.  
+**Với hệ thống:** chốt buổi tổ chức ghi nhật ký trên Cơ hội và kích hoạt thanh toán sau sự kiện nếu có; chỉ Đơn đã đóng mới xuất hóa đơn (gộp đơn gốc và đơn phát sinh).
 
-Khi **Chốt tiệc**:
-
-1. Ghi **Activity** lên Opp.
-2. Kích hoạt điều khoản thanh toán đủ điều kiện sau tiệc (nếu có) — cùng pipeline §6.
+Bỏ bước chốt buổi tổ chức → mất nhật ký, trễ yêu cầu thanh toán sau sự kiện, hóa đơn dễ lệch phát sinh.
 
 ```mermaid
 flowchart TD
-  subgraph P1["1. Điều kiện tạo đơn bán"]
-    Q["Báo giá đã chốt"]
-    C["Hợp đồng đã ký"]
-    CHK{"Đủ điều kiện tạo đơn tiệc?"}
-    BLK["Chặn tạo đơn - thiếu hợp đồng hoặc báo giá"]
+  subgraph P1["1. Điều kiện tạo đơn"]
+    Q[Báo giá đã chốt]
+    C[Hợp đồng đã ký]
+    CHK{Đủ điều kiện?}
+    BLK[Chặn — thiếu báo giá hoặc hợp đồng]
     Q --> C
     C --> CHK
-    CHK -->|"Chưa đủ"| BLK
+    CHK -->|chưa| BLK
   end
 
-  subgraph P2["2. Soạn và duyệt đơn bán"]
-    SO["Tạo đơn nháp - gắn hợp đồng, báo giá, cơ hội"]
-    MENU["Nạp thực đơn từ báo giá"]
-    ADJ["Điều phối rà soát - phụ thu, giảm trừ"]
-    SUB["Gửi duyệt"]
-    REJ["Không duyệt - sửa lại"]
-    APR["Đã duyệt"]
+  subgraph P2["2. Soạn và duyệt"]
+    SO[Tạo nháp — gắn hợp đồng, báo giá, Cơ hội]
+    MENU[Nạp thực đơn từ báo giá]
+    ADJ[Rà soát phụ thu / giảm trừ]
+    SUB[Gửi duyệt]
+    REJ[Từ chối — sửa lại]
+    APR[Đã duyệt]
     SO --> MENU
     MENU --> ADJ
     ADJ --> SUB
-    SUB -->|"Từ chối"| REJ
+    SUB -->|từ chối| REJ
     REJ --> MENU
-    SUB -->|"Duyệt"| APR
+    SUB -->|duyệt| APR
   end
 
-  subgraph P3["3. Xác nhận menu, tổ chức tiệc và đóng đơn"]
-    CF["Khách xác nhận thực đơn - khóa menu gốc"]
-    DEP["Chốt số bàn và thu cọc"]
-    CHG{"Có thay đổi trước tiệc?"}
-    AMD["Đơn phát sinh trước tiệc - gắn đơn gốc"]
-    EVT["Tổ chức tiệc - vẫn có thể phát sinh trong tiệc"]
-    INCSO["Chốt tiệc - ghi nhận phát sinh nếu có"]
-    ACT["Activity trên Opp - nhật ký chốt tiệc"]
-    PAYTR["Kích hoạt điều khoản thanh toán sau tiệc nếu có"]
-    FIN["Nghiệm thu số bàn, món, dịch vụ thực tế"]
-    CLS["Đóng đơn bán - khóa chỉnh sửa đơn gốc và đơn con"]
-    CX["Hủy đơn - xử lý cọc theo hợp đồng"]
+  subgraph P3["3. Tổ chức và đóng đơn"]
+    CF[Khách xác nhận thực đơn]
+    DEP[Chốt số bàn / thu cọc]
+    CHG{Đổi trước khi tổ chức?}
+    AMD[Đơn phát sinh — gắn đơn gốc]
+    EVT[Tổ chức sự kiện]
+    INCSO[Chốt buổi tổ chức — luôn chạy]
+    ACT[Nhật ký trên Cơ hội]
+    PAYTR[Kích hoạt thanh toán sau sự kiện nếu có]
+    FIN[Nghiệm thu thực tế]
+    CLS[Đóng đơn — khóa gốc và phát sinh]
+    CX[Hủy — xử lý cọc theo hợp đồng]
     CF --> DEP
     DEP --> CHG
-    CHG -->|"Có"| AMD
-    CHG -->|"Không"| EVT
-    AMD -->|"Duyệt lại"| SUB
+    CHG -->|có| AMD
+    CHG -->|không| EVT
+    AMD -->|duyệt lại| SUB
     EVT --> INCSO
     INCSO --> ACT
     INCSO --> PAYTR
@@ -311,68 +350,75 @@ flowchart TD
     FIN --> CLS
   end
 
-  subgraph P4["4. Xuất hóa đơn và thu tiền"]
-    RDY{"Đơn đã đóng và chưa có hóa đơn?"}
-    AR["Xuất hóa đơn phải thu - gộp đơn gốc và đơn con"]
-    PAY["Thu tiền còn lại - đối chiếu cọc"]
-    DONE["Hoàn tất"]
-    WAIT["Chờ đóng đơn trước khi xuất hóa đơn"]
-    RDY -->|"Đủ"| AR
-    RDY -->|"Chưa"| WAIT
+  subgraph P4["4. Hóa đơn"]
+    RDY{Đã đóng và chưa có hóa đơn?}
+    AR[Xuất hóa đơn — gộp gốc và phát sinh]
+    PAY[Thu còn lại — đối chiếu cọc]
+    DONE[Hoàn tất]
+    WAIT[Chờ đóng đơn]
+    RDY -->|đủ| AR
+    RDY -->|chưa| WAIT
     AR --> PAY
     PAY --> DONE
   end
 
-  CHK -->|"Đủ"| SO
+  CHK -->|đủ| SO
   APR --> CF
   CLS --> RDY
-  APR -->|"Hủy trước tiệc"| CX
-  CF -->|"Hủy"| CX
+  APR -->|hủy trước khi tổ chức| CX
+  CF -->|hủy| CX
 ```
+
+**Những điểm đã chốt**
+
+- Tạo Đơn khi báo giá đã chốt **và** hợp đồng đã ký.
+- Có hay không phát sinh trong buổi tổ chức — **bước chốt buổi tổ chức vẫn luôn chạy**.
+- Chốt buổi → nhật ký Cơ hội + kích hoạt thanh toán sau sự kiện (nếu có) → nghiệm thu → đóng Đơn → hóa đơn.
+- Hóa đơn gộp đơn gốc và đơn phát sinh; chưa đóng đơn thì chưa xuất hóa đơn.
 
 ---
 
-## 6. Payment — Thanh toán theo điều khoản
+## 6. Thanh toán — Một luồng, kích hoạt theo điều kiện
 
-Một luồng chung — **không** tách riêng “ký HĐ / đặt cọc”:
+**Với khách:** yêu cầu thanh toán đúng lúc (khi ký, khi xong việc điều phối, sau sự kiện, đến hạn…) — không bị hỏi “cọc riêng” ngoài cam kết hợp đồng.  
+**Với nội bộ:** mọi đợt thanh toán đi cùng một quy trình; đến hạn hoặc đủ điều kiện → kích hoạt → thông báo và nhật ký → phiếu thu → phân bổ đúng điều khoản.  
+**Với hệ thống:** chỉ các điều khoản thanh toán trên hợp đồng; phiếu thu gắn đúng điều khoản; **không** tách quy trình đặt cọc riêng.
 
-**Điều khoản thanh toán (`IsPaymentTerm`) → đến hạn hoặc đủ điều kiện → kích hoạt (Due) → thông báo + Activity Opp → phiếu thu → phân bổ vào đúng điều khoản.**
-
-Điều kiện kích hoạt gắn trên clause (`TriggerType` / DueDate), ví dụ: OnSign, OnPMDone, OnBanquetClose, DueDate… — cùng một pipeline.
+Tách “cọc” khỏi luồng chung → đối chiếu và nhắc nợ chồng chéo.
 
 ```mermaid
 flowchart TD
   subgraph P1["1. Điều khoản trên hợp đồng"]
-    CT["Hợp đồng"]
-    CL["Điều khoản thanh toán - IsPaymentTerm"]
+    CT[Hợp đồng]
+    CL[Điều khoản thanh toán]
     CT --> CL
   end
 
-  subgraph P2["2. Đến hạn hoặc đủ điều kiện"]
-    COND{"Đến hạn hoặc đủ điều kiện thanh toán?"}
-    ACT["Kích hoạt điều khoản - Due"]
-    WAIT["Chờ điều kiện"]
-    COND -->|"Chưa"| WAIT
+  subgraph P2["2. Kích hoạt"]
+    COND{Đến hạn hoặc đủ điều kiện?}
+    ACT[Kích hoạt yêu cầu thu]
+    WAIT[Chờ điều kiện]
+    COND -->|chưa| WAIT
     WAIT --> COND
-    COND -->|"Đủ"| ACT
+    COND -->|đủ| ACT
   end
 
-  subgraph P3["3. Thông báo và thu tiền"]
-    NOTI["Thông báo yêu cầu thanh toán + Activity trên Opp"]
-    INC["Phiếu thu"]
-    ALLOC["Phân bổ vào đúng điều khoản"]
+  subgraph P3["3. Thu tiền"]
+    NOTI[Thông báo + nhật ký trên Cơ hội]
+    INC[Phiếu thu]
+    ALLOC[Phân bổ đúng điều khoản]
     NOTI --> INC
     INC --> ALLOC
   end
 
-  subgraph P4["4. Đủ tiền hoặc quá hạn"]
-    CHK{"Đủ tiền điều khoản?"}
-    PAID["Đã thanh toán"]
-    PART["Thanh toán một phần"]
-    OVD["Quá hạn - tùy chọn"]
-    DONE["Hợp đồng đã thu đủ"]
-    CHK -->|"Đủ"| PAID
-    CHK -->|"Thiếu"| PART
+  subgraph P4["4. Đủ tiền / quá hạn"]
+    CHK{Đủ tiền điều khoản?}
+    PAID[Đã thanh toán]
+    PART[Một phần]
+    OVD[Quá hạn]
+    DONE[Hợp đồng thu đủ]
+    CHK -->|đủ| PAID
+    CHK -->|thiếu| PART
     PAID --> DONE
   end
 
@@ -383,21 +429,59 @@ flowchart TD
   OVD --> NOTI
 ```
 
-Incoming phân bổ gắn **`IDContractClause`**. Không bảng PaymentTerm riêng; không backfill Bizfly `data_payment`.
+**Lưu ý**
+
+- Điều kiện kích hoạt gắn trên từng điều khoản (ví dụ: khi ký, khi xong việc điều phối, khi chốt buổi tổ chức, đến hạn lịch…) — **cùng một quy trình**.
+- Không bảng thanh toán riêng ngoài cây điều khoản hợp đồng.
+- Phiếu thu phân bổ vào đúng điều khoản; nhắc nợ quay lại thông báo và nhật ký Cơ hội.
+- “Cọc” là một đợt trong cùng luồng.
 
 ---
 
-## Tóm tắt quan hệ
+## Tóm tắt một trang
 
 ```text
-Contact
-  └── Opportunity (hub + Activities)
-        ├── SaleQuotations  ──chốt──► Contract
-        ├── HallBookings    ──confirm──► gắn Contract khi ký
-        ├── Contract
-        │     ├── Clause IsTask      → PM Task
-        │     └── Clause IsPaymentTerm → (đến hạn / đủ ĐK) → Due → Notify → Incoming
-        ├── SaleOrder (sau HĐ ký)
-        │     └── Chốt tiệc → Activity + Due clause nếu có → Nghiệm thu → Closed
-        └── AR Invoice (sau Closed SO)
+LIÊN HỆ → CƠ HỘI (theo dõi + nhật ký)
+              │
+              ├── BÁO GIÁ ──chốt──► HỢP ĐỒNG ──ký──► ĐƠN BÁN ──đóng──► HÓA ĐƠN
+              │                         │
+              │                         ├── Giao việc → Việc điều phối
+              │                         └── Thanh toán → đến hạn / đủ điều kiện
+              │                                    → Yêu cầu thu + nhật ký
+              │                                    → Phiếu thu → Phân bổ
+              │
+              └── GIỮ SẢNH ──xác nhận──► gắn hợp đồng khi ký
+                    Mặc định chặn trùng từ lúc giữ chỗ
+                    Duyệt = hủy chỗ trùng | Từ chối = hủy + cảnh báo trên Cơ hội
+
+CHỐT BUỔI TỔ CHỨC (luôn chạy)
+  → Nhật ký trên Cơ hội
+  → Kích hoạt thanh toán sau sự kiện (nếu có)
+  → Nghiệm thu → Đóng đơn → Xuất hóa đơn (gộp gốc + phát sinh)
+
+NHỮNG ĐIỂM ĐÃ CHỐT
+  1. Một Cơ hội = một bức tranh cho cả đội
+  2. Báo giá chốt → Hợp đồng; Hợp đồng ký → Đơn; Đơn đóng → Hóa đơn
+  3. Thanh toán = một luồng (không tách cọc)
+  4. Chốt buổi tổ chức trước nghiệm thu và đóng đơn
+```
+
+```mermaid
+flowchart TB
+  Opp[Cơ hội]
+  SQ[Báo giá]
+  Hall[Giữ sảnh]
+  Ctr[Hợp đồng]
+  SO[Đơn bán]
+  AR[Hóa đơn]
+  Pay[Thanh toán một luồng]
+
+  Opp --> SQ
+  Opp --> Hall
+  SQ -->|chốt| Ctr
+  Hall -->|gắn khi ký| Ctr
+  Ctr -->|ký| SO
+  Ctr --> Pay
+  SO -->|"chốt buổi → nghiệm thu → đóng"| AR
+  SO -->|sau sự kiện nếu có| Pay
 ```
